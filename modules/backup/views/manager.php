@@ -11,7 +11,7 @@ if ( isset( $_POST['classicpack_backup_restore_db'] ) || isset( $_POST['classicp
 	check_admin_referer( 'classicpack_backup_restore' );
 
 	$confirm_text = isset( $_POST['confirm_text'] ) ? sanitize_text_field( wp_unslash( $_POST['confirm_text'] ) ) : '';
-	$backup_file  = isset( $_POST['backup_file'] ) ? sanitize_file_name( wp_unslash( $_POST['backup_file'] ) ) : '';
+	$backup_file  = isset( $_POST['backup_file'] ) ? sanitize_text_field( wp_unslash( $_POST['backup_file'] ) ) : '';
 
 	if ( ! classicpack_backup_restore_confirm_valid( $confirm_text ) ) {
 		$restore_notice = [

@@ -12,17 +12,27 @@ function classicpack_backup_compress( $source, $level = 9 ) {
 	if ( $fp_out = gzopen( $dest, $mode ) ) {
 		if ( $fp_in = fopen( $source, 'rb' ) ) {
 			while ( ! feof( $fp_in ) ) {
-				gzwrite( $fp_out, fread( $fp_in, 1024 * 512 ) );
+				$chunk = fread( $fp_in, 1024 * 512 );
+				// Fewer bytes written than read means a full disk.
+				if ( false === $chunk || gzwrite( $fp_out, $chunk ) !== strlen( $chunk ) ) {
+					$error = true;
+					break;
+				}
 			}
 			fclose( $fp_in );
 		} else {
 			$error = true;
 		}
-		gzclose( $fp_out );
+		if ( ! gzclose( $fp_out ) ) {
+			$error = true;
+		}
 	} else {
 		$error = true;
 	}
 	if ( $error ) {
+		if ( is_file( $dest ) ) {
+			unlink( $dest );
+		}
 		return false;
 	}
 	return $dest;
@@ -60,6 +70,47 @@ function classicpack_backup_sql_value( $value, $column_type ) {
 	return "'" . $wpdb->remove_placeholder_escape( esc_sql( $value ) ) . "'";
 }
 
+/**
+ * Run a read query for the dump. A failed query stops the backup, so it can't be mistaken for an empty table.
+ *
+ * @param string $sql Query.
+ * @return array<int,array<string,string|null>> Rows.
+ * @throws RuntimeException When the query fails.
+ */
+function classicpack_backup_read_rows( $sql ) {
+	global $wpdb;
+
+	// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Callers escape table names and prepare values.
+	$rows = $wpdb->get_results( $sql, ARRAY_A );
+
+	if ( ! is_array( $rows ) || '' !== $wpdb->last_error ) {
+		/* translators: %s: error message from the database */
+		throw new RuntimeException( sprintf( __( 'The database returned an error: %s', 'classicpack' ), $wpdb->last_error ) );
+	}
+	return $rows;
+}
+
+/**
+ * Write text to the open dump file.
+ *
+ * @param resource $handle Open file.
+ * @param string   $text   Text to write.
+ * @return void
+ * @throws RuntimeException When not everything was written.
+ */
+function classicpack_backup_write( $handle, $text ) {
+	if ( fwrite( $handle, $text ) !== strlen( $text ) ) {
+		throw new RuntimeException( __( 'The backup file could not be written. The disk may be full.', 'classicpack' ) );
+	}
+}
+
+/**
+ * Save the database to a file. When anything goes wrong, the unfinished file is deleted.
+ *
+ * @param string $file   Path of the .sql file.
+ * @param string $action Not used.
+ * @return true|WP_Error
+ */
 function classicpack_backup_exec( $file, $action ) {
 	global $wpdb;
 
@@ -69,45 +120,99 @@ function classicpack_backup_exec( $file, $action ) {
 		return new WP_Error( 'db_dump', sprintf( __( 'Could not open %s for writing.', 'classicpack' ), $file ) );
 	}
 
-	fwrite( $handle, "/**\n" );
-	fwrite( $handle, " * SQL Dump created with ClassicPack Backup\n" );
-	fwrite( $handle, " *\n" );
-	fwrite( $handle, " */\n\n" );
+	$error = '';
+	try {
+		classicpack_backup_write_dump( $handle );
+	} catch ( Throwable $problem ) {
+		$error = $problem->getMessage();
+	}
 
-	fwrite( $handle, "/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\n" );
-	fwrite( $handle, "/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;\n" );
-	fwrite( $handle, "/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;\n" );
-	fwrite( $handle, '/*!40101 SET NAMES ' . DB_CHARSET . " */;\n" );
-	fwrite( $handle, "/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;\n" );
-	fwrite( $handle, "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;\n" );
-	fwrite( $handle, "/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;\n\n" );
+	$wpdb->query( 'COMMIT' );
+	// Closing writes the last bytes, so it can fail on a full disk too.
+	if ( ! fclose( $handle ) && '' === $error ) {
+		$error = __( 'The backup file could not be written. The disk may be full.', 'classicpack' );
+	}
 
-	$tables = $wpdb->get_results( 'SHOW TABLES', ARRAY_A );
+	if ( '' === $error ) {
+		$cfg = function_exists( 'classicpack_backup_get_options' ) ? classicpack_backup_get_options() : [ 'compression' => 'none' ];
+		if ( $cfg['compression'] !== 'gz' ) {
+			return true;
+		}
+		if ( classicpack_backup_compress( $file ) === false ) {
+			$error = __( 'Could not compress the database backup.', 'classicpack' );
+		}
+	}
+
+	// After an error, or when the compressed copy has taken its place.
+	unlink( $file );
+
+	return '' === $error ? true : new WP_Error( 'db_dump', $error );
+}
+
+/**
+ * Write all tables to the open dump file.
+ *
+ * @param resource $handle Open file.
+ * @return void
+ * @throws RuntimeException When something can't be read or written.
+ */
+function classicpack_backup_write_dump( $handle ) {
+	global $wpdb;
+
+	// The character set this connection really uses, which can differ from DB_CHARSET.
+	$charset = (string) $wpdb->get_var( 'SELECT @@character_set_client' );
+	$charset = preg_match( '/^\w+$/', $charset ) ? $charset : DB_CHARSET;
+
+	classicpack_backup_write( $handle, "/**\n" );
+	classicpack_backup_write( $handle, " * SQL Dump created with ClassicPack Backup\n" );
+	classicpack_backup_write( $handle, " *\n" );
+	classicpack_backup_write( $handle, " */\n\n" );
+
+	classicpack_backup_write( $handle, "/*!40101 SET @OLD_CHARACTER_SET_CLIENT=@@CHARACTER_SET_CLIENT */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET @OLD_CHARACTER_SET_RESULTS=@@CHARACTER_SET_RESULTS */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET @OLD_COLLATION_CONNECTION=@@COLLATION_CONNECTION */;\n" );
+	classicpack_backup_write( $handle, '/*!40101 SET NAMES ' . $charset . " */;\n" );
+	classicpack_backup_write( $handle, "/*!40014 SET @OLD_FOREIGN_KEY_CHECKS=@@FOREIGN_KEY_CHECKS, FOREIGN_KEY_CHECKS=0 */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET @OLD_SQL_MODE=@@SQL_MODE, SQL_MODE='NO_AUTO_VALUE_ON_ZERO' */;\n" );
+	classicpack_backup_write( $handle, "/*!40111 SET @OLD_SQL_NOTES=@@SQL_NOTES, SQL_NOTES=0 */;\n\n" );
+
+	// Views are left out: they hold no data, and restoring them as tables fails.
+	$tables = [];
+	foreach ( classicpack_backup_read_rows( 'SHOW FULL TABLES' ) as $row ) {
+		list( $table, $kind ) = array_values( $row );
+		if ( 'BASE TABLE' === $kind ) {
+			$tables[] = (string) $table;
+		}
+	}
 
 	if ( empty( $tables ) ) {
-		fclose( $handle );
-		return new WP_Error( 'db_dump', __( 'There are no tables in the database.', 'classicpack' ) );
+		throw new RuntimeException( __( 'There are no tables in the database.', 'classicpack' ) );
 	}
 
 	// Read every InnoDB table as it is now, so changes made while the dump runs can't shift rows between batches.
+	$wpdb->query( 'SET TRANSACTION ISOLATION LEVEL REPEATABLE READ' );
 	$wpdb->query( 'START TRANSACTION WITH CONSISTENT SNAPSHOT' );
+	$connection = $wpdb->get_var( 'SELECT CONNECTION_ID()' );
 
-	foreach ( $tables as $table_array ) {
-		$table     = (string) current( $table_array );
+	foreach ( $tables as $table ) {
 		$table_sql = esc_sql( $table );
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.SchemaChange -- Table name from SHOW TABLES, escaped with esc_sql().
-		$create = $wpdb->get_var( "SHOW CREATE TABLE `{$table_sql}`", 1 );
+		$create = classicpack_backup_read_rows( "SHOW CREATE TABLE `{$table_sql}`" )[0]['Create Table'] ?? '';
+		if ( '' === $create ) {
+			/* translators: %s: database table name */
+			throw new RuntimeException( sprintf( __( 'The structure of the table %s could not be read.', 'classicpack' ), $table ) );
+		}
 		$myisam = strpos( $create, 'MyISAM' );
 
-		fwrite( $handle, '/* Dump of table `' . $table . "`\n" );
-		fwrite( $handle, " * ------------------------------------------------------------*/\n\n" );
+		classicpack_backup_write( $handle, '/* Dump of table `' . $table . "`\n" );
+		classicpack_backup_write( $handle, " * ------------------------------------------------------------*/\n\n" );
 
-		fwrite( $handle, 'DROP TABLE IF EXISTS `' . $table . "`;\n\n" . $create . ";\n\n" );
+		classicpack_backup_write( $handle, 'DROP TABLE IF EXISTS `' . $table . "`;\n\n" . $create . ";\n\n" );
 
 		// Column types decide how each value is written. Generated columns are calculated by the database and can't be inserted.
 		$column_types = [];
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql().
-		foreach ( (array) $wpdb->get_results( "SHOW COLUMNS FROM `{$table_sql}`", ARRAY_A ) as $column ) {
+		foreach ( classicpack_backup_read_rows( "SHOW COLUMNS FROM `{$table_sql}`" ) as $column ) {
 			if ( ! preg_match( '/\b(?:VIRTUAL|STORED|PERSISTENT) GENERATED\b|^(?:VIRTUAL|PERSISTENT)$/i', $column['Extra'] ) ) {
 				$column_types[ $column['Field'] ] = $column['Type'];
 			}
@@ -116,18 +221,18 @@ function classicpack_backup_exec( $file, $action ) {
 		// Sort by primary key, so no row is missed or repeated between batches.
 		$order_columns = [];
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql().
-		foreach ( (array) $wpdb->get_results( "SHOW KEYS FROM `{$table_sql}` WHERE Key_name = 'PRIMARY'", ARRAY_A ) as $key_part ) {
+		foreach ( classicpack_backup_read_rows( "SHOW KEYS FROM `{$table_sql}` WHERE Key_name = 'PRIMARY'" ) as $key_part ) {
 			$order_columns[ (int) $key_part['Seq_in_index'] ] = '`' . str_replace( '`', '``', $key_part['Column_name'] ) . '`';
 		}
 		ksort( $order_columns );
 		$order_by = $order_columns ? ' ORDER BY ' . implode( ', ', $order_columns ) : '';
 
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql(). Order columns are quoted key names.
-		$data = $wpdb->get_results( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT 1000", ARRAY_A );
+		$data = classicpack_backup_read_rows( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT 1000" );
 		if ( ! empty( $data ) ) {
-			fwrite( $handle, 'LOCK TABLES `' . $table . "` WRITE;\n" );
+			classicpack_backup_write( $handle, 'LOCK TABLES `' . $table . "` WRITE;\n" );
 			if ( false !== $myisam ) {
-				fwrite( $handle, '/*!40000 ALTER TABLE `' . $table . "` DISABLE KEYS */;\n\n" );
+				classicpack_backup_write( $handle, '/*!40000 ALTER TABLE `' . $table . "` DISABLE KEYS */;\n\n" );
 			}
 
 			$offset = 0;
@@ -138,42 +243,32 @@ function classicpack_backup_exec( $file, $action ) {
 						// Quoted names, so columns called "key" or "order" don't break the restore.
 						$insert[ '`' . str_replace( '`', '``', $column_name ) . '`' ] = classicpack_backup_sql_value( $value, $column_types[ $column_name ] );
 					}
-					fwrite( $handle, 'INSERT INTO `' . $table . '` (' . implode( ', ', array_keys( $insert ) ) . ') VALUES (' . implode( ', ', $insert ) . ");\n" );
+					classicpack_backup_write( $handle, 'INSERT INTO `' . $table . '` (' . implode( ', ', array_keys( $insert ) ) . ') VALUES (' . implode( ', ', $insert ) . ");\n" );
 				}
 
 				$offset += 1000;
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql(). Order columns are quoted key names. Offset is a %d placeholder.
-				$data = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT %d, 1000", $offset ), ARRAY_A );
+				$data = classicpack_backup_read_rows( $wpdb->prepare( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT %d, 1000", $offset ) );
 			} while ( ! empty( $data ) );
 
 			if ( false !== $myisam ) {
-				fwrite( $handle, "\n/*!40000 ALTER TABLE `" . $table . '` ENABLE KEYS */;' );
+				classicpack_backup_write( $handle, "\n/*!40000 ALTER TABLE `" . $table . '` ENABLE KEYS */;' );
 			}
-			fwrite( $handle, "\nUNLOCK TABLES;\n\n" );
+			classicpack_backup_write( $handle, "\nUNLOCK TABLES;\n\n" );
 		}
 	}
 
-	$wpdb->query( 'COMMIT' );
-
-	fwrite( $handle, "/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;\n" );
-	fwrite( $handle, "/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;\n" );
-	fwrite( $handle, "/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;\n" );
-	fwrite( $handle, "/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;\n" );
-	fwrite( $handle, "/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;\n" );
-	fwrite( $handle, "/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;\n" );
-
-	fclose( $handle );
-
-	$cfg = function_exists( 'classicpack_backup_get_options' ) ? classicpack_backup_get_options() : [ 'compression' => 'none' ];
-	if ( $cfg['compression'] === 'gz' ) {
-		$compressed = classicpack_backup_compress( $file );
-		if ( $compressed === false ) {
-			return new WP_Error( 'db_dump', __( 'Could not compress the database backup.', 'classicpack' ) );
-		}
-		unlink( $file );
+	// WordPress opens a lost connection again without a word, but the snapshot is gone.
+	if ( $wpdb->get_var( 'SELECT CONNECTION_ID()' ) !== $connection ) {
+		throw new RuntimeException( __( 'The connection to the database was lost during the backup.', 'classicpack' ) );
 	}
 
-	return true;
+	classicpack_backup_write( $handle, "/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;\n" );
+	classicpack_backup_write( $handle, "/*!40014 SET FOREIGN_KEY_CHECKS=@OLD_FOREIGN_KEY_CHECKS */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET CHARACTER_SET_CLIENT=@OLD_CHARACTER_SET_CLIENT */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET CHARACTER_SET_RESULTS=@OLD_CHARACTER_SET_RESULTS */;\n" );
+	classicpack_backup_write( $handle, "/*!40101 SET COLLATION_CONNECTION=@OLD_COLLATION_CONNECTION */;\n" );
 }
 
 function classicpack_backup_tar_available() {
@@ -261,6 +356,10 @@ function classicpack_backup_create_content_archive( $destination_path, $export_d
 	if ( $return_var === 0 && is_file( $destination_path ) ) {
 		return $destination_path;
 	}
+	// Half an archive must not show up as a backup.
+	if ( is_file( $destination_path ) ) {
+		unlink( $destination_path );
+	}
 	return false;
 }
 
@@ -280,14 +379,64 @@ function classicpack_backup_is_rotatable_backup_file( $filename ) {
 	return false;
 }
 
+/**
+ * Address that sends a backup to a logged-in administrator. The folder itself is closed to visitors.
+ *
+ * @param string $file_path  Path of the backup.
+ * @param string $export_dir Not used.
+ * @return string
+ */
 function classicpack_backup_get_backup_download_url( $file_path, $export_dir ) {
-	$file_path   = wp_normalize_path( $file_path );
-	$content_dir = wp_normalize_path( WP_CONTENT_DIR );
-	if ( strpos( $file_path, $content_dir ) === 0 ) {
-		$relative = ltrim( substr( $file_path, strlen( $content_dir ) ), '/\\' );
-		return content_url( $relative );
+	return add_query_arg(
+		[
+			'action'   => 'classicpack_backup_download',
+			'file'     => rawurlencode( basename( $file_path ) ),
+			'_wpnonce' => wp_create_nonce( 'classicpack_backup_download' ),
+		],
+		admin_url( 'admin-post.php' )
+	);
+}
+
+/**
+ * Send a backup file to the browser (admin_post_classicpack_backup_download hook).
+ *
+ * @return void
+ */
+function classicpack_backup_handle_download() {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( esc_html__( 'You are not allowed to download backups.', 'classicpack' ), '', [ 'response' => 403 ] );
 	}
-	return '';
+	check_admin_referer( 'classicpack_backup_download' );
+
+	require_once CLASSICPACK_BACKUP_PATH . '/inc/restore.php';
+
+	$name   = isset( $_GET['file'] ) ? sanitize_text_field( (string) wp_unslash( $_GET['file'] ) ) : '';
+	$path   = classicpack_backup_resolve_backup_path( $name, (string) classicpack_backup_get_options()['export_dir'] );
+	$handle = $path !== '' ? fopen( $path, 'rb' ) : false;
+	if ( ! $handle ) {
+		wp_die( esc_html__( 'This backup does not exist.', 'classicpack' ), '', [ 'response' => 404 ] );
+	}
+
+	set_time_limit( 0 );
+	// Output buffers would hold the whole file in memory.
+	while ( ob_get_level() && ob_end_clean() ) {
+		continue;
+	}
+
+	nocache_headers();
+	header( 'Content-Type: application/octet-stream' );
+	header( 'Content-Disposition: attachment; filename="' . basename( $path ) . '"' );
+	header( 'X-Content-Type-Options: nosniff' );
+	if ( ! ini_get( 'zlib.output_compression' ) ) {
+		header( 'Content-Length: ' . filesize( $path ) );
+	}
+
+	while ( ! feof( $handle ) ) {
+		echo fread( $handle, 1024 * 1024 ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Raw bytes of the backup.
+		flush();
+	}
+	fclose( $handle );
+	exit;
 }
 
 function classicpack_backup_log_type_label( $type ) {
@@ -297,7 +446,15 @@ function classicpack_backup_log_type_label( $type ) {
 	return __( 'Database', 'classicpack' );
 }
 
-function classicpack_backup_rotate( $cfg, $timenow ) {
+/**
+ * Delete old backups. Call it after a new backup has succeeded, so a failed one never leaves the site without any.
+ *
+ * @param array<string,mixed> $cfg     Options.
+ * @param int                 $timenow Time the new backup was started.
+ * @param string              $type    Only this type: "database" or "files".
+ * @return int Number of files deleted.
+ */
+function classicpack_backup_rotate( $cfg, $timenow, $type ) {
 	$removed = 0;
 
 	if ( (int) $cfg['rotate'] < 0 ) {
@@ -312,7 +469,8 @@ function classicpack_backup_rotate( $cfg, $timenow ) {
 
 	$file = readdir( $handle );
 	while ( false !== $file ) {
-		if ( classicpack_backup_is_rotatable_backup_file( $file ) ) {
+		$file_type = preg_match( '/\.tar\.gz$/i', $file ) ? 'files' : 'database';
+		if ( $file_type === $type && classicpack_backup_is_rotatable_backup_file( $file ) ) {
 			$path = $dir . '/' . $file;
 			if ( is_file( $path ) ) {
 				$mtime = filemtime( $path );

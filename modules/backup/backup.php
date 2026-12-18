@@ -21,6 +21,7 @@ if ( is_admin() ) {
 	require_once CLASSICPACK_BACKUP_PATH . '/inc/admin-ui.php';
 	add_action( 'admin_menu', 'classicpack_backup_admin_menu', 12 );
 	add_action( 'admin_enqueue_scripts', 'classicpack_backup_admin_enqueue_assets' );
+	add_action( 'admin_post_classicpack_backup_download', 'classicpack_backup_handle_download' );
 }
 
 add_action( 'classicpack_backup_cron', 'classicpack_backup_run' );
@@ -153,9 +154,9 @@ function classicpack_backup_run() {
 		$cfg['logs'] = [];
 	}
 
-	$removed = classicpack_backup_rotate( $cfg, $timenow );
 	$dump    = classicpack_backup_exec( $sql_path, 'backup' );
 	$ok      = ! is_wp_error( $dump ) && is_file( $stored );
+	$removed = $ok ? classicpack_backup_rotate( $cfg, $timenow, 'database' ) : 0;
 
 	if ( $ok && ! empty( $cfg['send_attachment'] ) && ! empty( $cfg['smart_email'] ) ) {
 		$smart_subject = get_bloginfo() . ' new backup available!';
@@ -191,7 +192,7 @@ function classicpack_backup_run() {
 			'started' => $timenow,
 			'took'    => $files_time_total,
 			'status'  => $files_ok ? __( 'Successful', 'classicpack' ) : __( 'Failed', 'classicpack' ),
-			'removed' => 0,
+			'removed' => $files_ok ? classicpack_backup_rotate( $cfg, $timenow, 'files' ) : 0,
 		];
 	}
 

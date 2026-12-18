@@ -4,7 +4,8 @@
 // phpcs:disable WordPress.DB.RestrictedFunctions -- Bulk SQL import uses mysqli_multi_query; $wpdb->query() cannot run a dump.
 
 function classicpack_backup_resolve_backup_path( $basename, $export_dir ) {
-	$basename = sanitize_file_name( $basename );
+	// Not sanitize_file_name(): it turns ".sql.gz" into ".sql_.gz". Only a real backup inside the folder is accepted below.
+	$basename = wp_basename( (string) $basename );
 	if ( $basename === '' || $export_dir === '' ) {
 		return '';
 	}
