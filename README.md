@@ -79,6 +79,16 @@ Some modules are Classic-editor specific or list-table specific. If you use only
 
 Release notes match [readme.txt](readme.txt) (plugin directory listing).
 
+### 0.5.2
+
+- Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
+- Fix incomplete database backups being logged as successful after a database or disk error
+- Delete unfinished backup files when a backup fails
+- Delete old backups only after the new backup has succeeded
+- Fix backup downloads being blocked on Apache: they now go through WordPress, for administrators only
+- Leave database views out of backups, because they stopped the restore
+- Use the character set of the database connection in backups, so emoji and accents are restored correctly
+
 ### 0.5.1
 
 - Fix database backups saving every `%` as a random code, which broke permalinks and other settings after a restore. Take a new backup after updating

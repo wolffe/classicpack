@@ -6,7 +6,7 @@ Requires at least: 6.2
 Requires PHP: 8.0
 Requires CP: 2.5
 Tested up to: 2.7.3
-Stable tag: 0.5.1
+Stable tag: 0.5.2
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -63,6 +63,15 @@ Some modules target the Classic editor or list tables only. Enable modules indiv
 Enabled modules are stored in the `classicpack_modules` option. Individual modules may add their own options where documented.
 
 == Changelog ==
+
+= 0.5.2 =
+* Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
+* Fix incomplete database backups being logged as successful after a database or disk error
+* Delete unfinished backup files when a backup fails
+* Delete old backups only after the new backup has succeeded
+* Fix backup downloads being blocked on Apache: they now go through WordPress, for administrators only
+* Leave database views out of backups, because they stopped the restore
+* Use the character set of the database connection in backups, so emoji and accents are restored correctly
 
 = 0.5.1 =
 * Fix database backups saving every `%` as a random code, which broke permalinks and other settings after a restore. Take a new backup after updating
