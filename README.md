@@ -79,6 +79,13 @@ Some modules are Classic-editor specific or list-table specific. If you use only
 
 Release notes match [readme.txt](readme.txt) (plugin directory listing).
 
+### 0.5.1
+
+- Fix database backups saving every `%` as a random code, which broke permalinks and other settings after a restore. Take a new backup after updating
+- Fix numbers in text fields losing their leading zeros in database backups
+- Fix database backups of tables with reserved words as column names, binary data or generated columns
+- Read large tables in a fixed order from a single snapshot, so no rows are missed or repeated
+
 ### 0.5.0
 
 - Add Forms module (from the FX Forms plugin): form builder, `[classicpack_form id=N]` shortcode, wp_mail or SMTP2Go delivery, honeypot, CAPTCHA and email log

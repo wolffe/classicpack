@@ -6,7 +6,7 @@ Requires at least: 6.2
 Requires PHP: 8.0
 Requires CP: 2.5
 Tested up to: 2.7.3
-Stable tag: 0.5.0
+Stable tag: 0.5.1
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -63,6 +63,12 @@ Some modules target the Classic editor or list tables only. Enable modules indiv
 Enabled modules are stored in the `classicpack_modules` option. Individual modules may add their own options where documented.
 
 == Changelog ==
+
+= 0.5.1 =
+* Fix database backups saving every `%` as a random code, which broke permalinks and other settings after a restore. Take a new backup after updating
+* Fix numbers in text fields losing their leading zeros in database backups
+* Fix database backups of tables with reserved words as column names, binary data or generated columns
+* Read large tables in a fixed order from a single snapshot, so no rows are missed or repeated
 
 = 0.5.0 =
 * Add Forms module (from the FX Forms plugin): form builder, `[classicpack_form id=N]` shortcode, wp_mail or SMTP2Go delivery, honeypot, CAPTCHA and email log
