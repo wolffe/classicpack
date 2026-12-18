@@ -28,6 +28,38 @@ function classicpack_backup_compress( $source, $level = 9 ) {
 	return $dest;
 }
 
+/**
+ * Format one value for an INSERT statement in the database dump.
+ *
+ * @param string|null $value       Value as returned by the database.
+ * @param string      $column_type Column type from SHOW COLUMNS, e.g. "varchar(191)".
+ * @return string SQL literal.
+ */
+function classicpack_backup_sql_value( $value, $column_type ) {
+	global $wpdb;
+
+	if ( null === $value ) {
+		return 'NULL';
+	}
+
+	$value = (string) $value;
+
+	// Only number columns go unquoted. A number in a text column (a phone number, "1e5") must stay text,
+	// or the database converts it and drops leading zeros.
+	if ( is_numeric( $value ) && preg_match( '/^(?:(?:tiny|small|medium|big)?int|decimal|numeric|float|double|real|bit|year)\b/i', $column_type ) ) {
+		return $value;
+	}
+
+	// Binary data is written as hex, so the connection's character set can't change it.
+	if ( '' !== $value && preg_match( '/^(?:(?:var)?binary|(?:tiny|medium|long)?blob)\b/i', $column_type ) ) {
+		return '0x' . bin2hex( $value );
+	}
+
+	// esc_sql() swaps every % for a random token that only $wpdb->query() swaps back. The dump is written
+	// to a file, so it has to be swapped back here.
+	return "'" . $wpdb->remove_placeholder_escape( esc_sql( $value ) ) . "'";
+}
+
 function classicpack_backup_exec( $file, $action ) {
 	global $wpdb;
 
@@ -57,6 +89,9 @@ function classicpack_backup_exec( $file, $action ) {
 		return new WP_Error( 'db_dump', __( 'There are no tables in the database.', 'classicpack' ) );
 	}
 
+	// Read every InnoDB table as it is now, so changes made while the dump runs can't shift rows between batches.
+	$wpdb->query( 'START TRANSACTION WITH CONSISTENT SNAPSHOT' );
+
 	foreach ( $tables as $table_array ) {
 		$table     = (string) current( $table_array );
 		$table_sql = esc_sql( $table );
@@ -69,8 +104,26 @@ function classicpack_backup_exec( $file, $action ) {
 
 		fwrite( $handle, 'DROP TABLE IF EXISTS `' . $table . "`;\n\n" . $create . ";\n\n" );
 
+		// Column types decide how each value is written. Generated columns are calculated by the database and can't be inserted.
+		$column_types = [];
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql().
-		$data = $wpdb->get_results( "SELECT * FROM `{$table_sql}` LIMIT 1000", ARRAY_A );
+		foreach ( (array) $wpdb->get_results( "SHOW COLUMNS FROM `{$table_sql}`", ARRAY_A ) as $column ) {
+			if ( ! preg_match( '/\b(?:VIRTUAL|STORED|PERSISTENT) GENERATED\b|^(?:VIRTUAL|PERSISTENT)$/i', $column['Extra'] ) ) {
+				$column_types[ $column['Field'] ] = $column['Type'];
+			}
+		}
+
+		// Sort by primary key, so no row is missed or repeated between batches.
+		$order_columns = [];
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql().
+		foreach ( (array) $wpdb->get_results( "SHOW KEYS FROM `{$table_sql}` WHERE Key_name = 'PRIMARY'", ARRAY_A ) as $key_part ) {
+			$order_columns[ (int) $key_part['Seq_in_index'] ] = '`' . str_replace( '`', '``', $key_part['Column_name'] ) . '`';
+		}
+		ksort( $order_columns );
+		$order_by = $order_columns ? ' ORDER BY ' . implode( ', ', $order_columns ) : '';
+
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql(). Order columns are quoted key names.
+		$data = $wpdb->get_results( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT 1000", ARRAY_A );
 		if ( ! empty( $data ) ) {
 			fwrite( $handle, 'LOCK TABLES `' . $table . "` WRITE;\n" );
 			if ( false !== $myisam ) {
@@ -80,21 +133,17 @@ function classicpack_backup_exec( $file, $action ) {
 			$offset = 0;
 			do {
 				foreach ( $data as $entry ) {
-					foreach ( $entry as $key => $value ) {
-						if ( null === $value ) {
-							$entry[ $key ] = 'NULL';
-						} elseif ( '' === $value || false === $value ) {
-							$entry[ $key ] = "''";
-						} elseif ( ! is_numeric( $value ) ) {
-							$entry[ $key ] = "'" . esc_sql( (string) $value ) . "'";
-						}
+					$insert = [];
+					foreach ( array_intersect_key( $entry, $column_types ) as $column_name => $value ) {
+						// Quoted names, so columns called "key" or "order" don't break the restore.
+						$insert[ '`' . str_replace( '`', '``', $column_name ) . '`' ] = classicpack_backup_sql_value( $value, $column_types[ $column_name ] );
 					}
-					fwrite( $handle, 'INSERT INTO `' . $table . '` (' . implode( ', ', array_keys( $entry ) ) . ') VALUES (' . implode( ', ', $entry ) . " );\n" );
+					fwrite( $handle, 'INSERT INTO `' . $table . '` (' . implode( ', ', array_keys( $insert ) ) . ') VALUES (' . implode( ', ', $insert ) . ");\n" );
 				}
 
 				$offset += 1000;
-				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql(). Offset is a %d placeholder.
-				$data = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table_sql}` LIMIT %d, 1000", $offset ), ARRAY_A );
+				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from SHOW TABLES, escaped with esc_sql(). Order columns are quoted key names. Offset is a %d placeholder.
+				$data = $wpdb->get_results( $wpdb->prepare( "SELECT * FROM `{$table_sql}`{$order_by} LIMIT %d, 1000", $offset ), ARRAY_A );
 			} while ( ! empty( $data ) );
 
 			if ( false !== $myisam ) {
@@ -103,6 +152,8 @@ function classicpack_backup_exec( $file, $action ) {
 			fwrite( $handle, "\nUNLOCK TABLES;\n\n" );
 		}
 	}
+
+	$wpdb->query( 'COMMIT' );
 
 	fwrite( $handle, "/*!40111 SET SQL_NOTES=@OLD_SQL_NOTES */;\n" );
 	fwrite( $handle, "/*!40101 SET SQL_MODE=@OLD_SQL_MODE */;\n" );
