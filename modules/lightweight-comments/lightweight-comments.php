@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
  */
 const CLASSICPACK_LIGHTWEIGHT_COMMENTS_NOTIFY_OPTION = 'classicpack_lightweight_comments_notify_emails';
 
-add_action( 'init', 'classicpress_lightweight_comments_shortcode_init' );
+add_shortcode( 'lightweight_comments', 'classicpress_lightweight_comments_shortcode' );
 add_action( 'wp_enqueue_scripts', 'classicpress_lightweight_comments_enqueue_assets' );
 add_action( 'wp_ajax_classicpress_lightweight_comments_submit', 'classicpress_lightweight_comments_submit' );
 add_action( 'wp_ajax_nopriv_classicpress_lightweight_comments_submit', 'classicpress_lightweight_comments_submit' );
@@ -51,15 +51,6 @@ function classicpress_lightweight_comments_activate() {
 	require_once ABSPATH . 'wp-admin/includes/upgrade.php';
 
 	dbDelta( $sql );
-}
-
-/**
- * Register shortcode.
- *
- * @return void
- */
-function classicpress_lightweight_comments_shortcode_init() {
-	add_shortcode( 'lightweight_comments', 'classicpress_lightweight_comments_shortcode' );
 }
 
 /**
