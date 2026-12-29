@@ -349,7 +349,8 @@ function classicpack_admin_login_plugins_loaded() {
 function classicpack_admin_login_wp_loaded() {
 	global $pagenow;
 
-	if ( is_admin() && ! is_user_logged_in() && ! defined( 'DOING_AJAX' ) ) {
+	// admin-post.php also handles forms sent by visitors.
+	if ( is_admin() && ! is_user_logged_in() && ! defined( 'DOING_AJAX' ) && 'admin-post.php' !== $pagenow ) {
 		if ( 'false' === get_option( 'classicpack_admin_login_redirect_field' ) ) {
 			wp_safe_redirect( '/' );
 		} else {

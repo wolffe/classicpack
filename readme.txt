@@ -66,6 +66,7 @@ Enabled modules are stored in the `classicpack_modules` option. Individual modul
 
 = 0.5.3 =
 * Fix Users Online, the Lightweight Comments shortcode and the "skip remote images" editor option not starting
+* Fix Admin Login blocking forms sent by visitors through `admin-post.php`, such as the ones from Subscribers and Forms
 = 0.5.2 =
 * Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
 * Fix incomplete database backups being logged as successful after a database or disk error
