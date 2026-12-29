@@ -109,27 +109,29 @@ function classicpack_backup_restore_database_mysqli( $sql_path ) {
 		return new WP_Error( 'restore', __( 'Database driver does not support bulk import.', 'classicpack' ) );
 	}
 
-	$sql = file_get_contents( $sql_path );
-	if ( $sql === false || $sql === '' ) {
+	$handle = fopen( $sql_path, 'rb' );
+	if ( ! $handle || ! filesize( $sql_path ) ) {
 		return new WP_Error( 'restore', __( 'Backup file is empty or unreadable.', 'classicpack' ) );
 	}
 
 	mysqli_report( MYSQLI_REPORT_OFF );
-	if ( ! mysqli_multi_query( $wpdb->dbh, $sql ) ) {
-		return new WP_Error( 'restore', mysqli_error( $wpdb->dbh ) );
-	}
 
-	do {
-		if ( $result = mysqli_store_result( $wpdb->dbh ) ) {
-			mysqli_free_result( $result );
+	// One statement at a time: the whole file is often larger than the server accepts in one go.
+	// Line breaks in values are escaped in the backup, so a line ending in ; ends the statement.
+	$sql   = '';
+	$error = '';
+	while ( '' === $error && false !== ( $line = fgets( $handle ) ) ) {
+		$sql .= $line;
+		if ( str_ends_with( rtrim( $line ), ';' ) ) {
+			if ( ! mysqli_query( $wpdb->dbh, $sql ) ) {
+				$error = mysqli_error( $wpdb->dbh );
+			}
+			$sql = '';
 		}
-	} while ( mysqli_more_results( $wpdb->dbh ) && mysqli_next_result( $wpdb->dbh ) );
-
-	if ( mysqli_errno( $wpdb->dbh ) ) {
-		return new WP_Error( 'restore', mysqli_error( $wpdb->dbh ) );
 	}
+	fclose( $handle );
 
-	return true;
+	return '' === $error ? true : new WP_Error( 'restore', $error );
 }
 
 function classicpack_backup_restore_memory_limit() {
@@ -150,32 +152,19 @@ function classicpack_backup_restore_database( $path ) {
 		return $sql_path;
 	}
 
-	$temp   = ( $sql_path !== $path );
-	$result = false;
-
-	if ( classicpack_backup_mysql_cli_available() ) {
-		$result = classicpack_backup_restore_database_cli( $sql_path );
-		if ( $result ) {
-			if ( $temp ) {
-				wp_delete_file( $sql_path );
-			}
-			return true;
-		}
+	$result = classicpack_backup_mysql_cli_available() && classicpack_backup_restore_database_cli( $sql_path );
+	if ( ! $result ) {
+		$result = classicpack_backup_restore_database_mysqli( $sql_path );
 	}
 
-	$result = classicpack_backup_restore_database_mysqli( $sql_path );
-	if ( $temp ) {
+	if ( $sql_path !== $path ) {
 		wp_delete_file( $sql_path );
 	}
 
-	if ( is_wp_error( $result ) ) {
-		return $result;
-	}
-	if ( $result === true ) {
-		return true;
-	}
+	// Cached options and posts are from before the restore.
+	wp_cache_flush();
 
-	return new WP_Error( 'restore', __( 'Database restore failed.', 'classicpack' ) );
+	return $result;
 }
 
 function classicpack_backup_restore_files( $path, $export_dir = '' ) {

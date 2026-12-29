@@ -89,6 +89,7 @@ Release notes match [readme.txt](readme.txt) (plugin directory listing).
 - Lightweight Comments: ask for the password of protected posts before accepting feedback, and accept up to 30 messages an hour from one address
 - Newsletters no longer include text from password-protected posts, or shortcodes
 - Newsletter emails left behind by a crash are sent again, up to three times
+- Fix the restore of large databases, and clear the object cache after a restore
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
