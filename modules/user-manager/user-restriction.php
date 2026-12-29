@@ -22,6 +22,8 @@ add_action( 'save_post', 'classicpack_user_restriction_save_meta', 10, 2 );
 add_action( 'add_meta_boxes', 'classicpack_user_restriction_add_meta_box' );
 
 add_filter( 'the_content', 'classicpack_user_restriction_the_content', 10 );
+add_filter( 'rest_prepare_post', 'classicpack_user_restriction_rest', 10, 2 );
+add_filter( 'rest_prepare_page', 'classicpack_user_restriction_rest', 10, 2 );
 
 add_action( 'manage_posts_custom_column', 'classicpack_user_restriction_column_post', 10, 2 );
 add_action( 'manage_pages_custom_column', 'classicpack_user_restriction_column_post', 10, 2 );
@@ -56,6 +58,29 @@ function classicpack_user_restriction_the_content( $content ) {
 
 	return '<p>' . esc_html__( 'This content is restricted to logged-in users.', 'classicpack' ) . '</p>'
 		. '<p><a href="' . esc_url( $login ) . '">' . esc_html__( 'Log in to view this content.', 'classicpack' ) . '</a></p>';
+}
+
+/**
+ * REST API: leave out the text of restricted items for guests.
+ *
+ * @param WP_REST_Response $response Response.
+ * @param WP_Post          $post     Post.
+ * @return WP_REST_Response
+ */
+function classicpack_user_restriction_rest( $response, $post ) {
+	if ( is_user_logged_in() || (int) get_post_meta( $post->ID, CLASSICPACK_USER_RESTRICTION_META_KEY, true ) !== 1 ) {
+		return $response;
+	}
+
+	$data = $response->get_data();
+	foreach ( [ 'content', 'excerpt' ] as $field ) {
+		if ( isset( $data[ $field ]['rendered'] ) ) {
+			$data[ $field ]['rendered'] = '';
+		}
+	}
+	$response->set_data( $data );
+
+	return $response;
 }
 
 /**

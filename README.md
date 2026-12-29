@@ -85,6 +85,7 @@ Release notes match [readme.txt](readme.txt) (plugin directory listing).
 - Fix Admin Login blocking forms sent by visitors through `admin-post.php`, such as the ones from Subscribers and Forms
 - Fix the Markdown Endpoint showing members-only posts, and saving pages as seen by a logged-in user
 - Remove the Markdown index from the sitemaps in `robots.txt`, because it is not a sitemap
+- Hide the text of members-only posts in the REST API
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
