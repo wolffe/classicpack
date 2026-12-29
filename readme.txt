@@ -6,7 +6,7 @@ Requires at least: 6.2
 Requires PHP: 8.0
 Requires CP: 2.5
 Tested up to: 2.7.3
-Stable tag: 0.5.2
+Stable tag: 0.5.3
 License: GPLv3 or later
 License URI: https://www.gnu.org/licenses/gpl-3.0.html
 
@@ -64,6 +64,7 @@ Enabled modules are stored in the `classicpack_modules` option. Individual modul
 
 == Changelog ==
 
+= 0.5.3 =
 = 0.5.2 =
 * Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
 * Fix incomplete database backups being logged as successful after a database or disk error

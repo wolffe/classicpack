@@ -79,6 +79,8 @@ Some modules are Classic-editor specific or list-table specific. If you use only
 
 Release notes match [readme.txt](readme.txt) (plugin directory listing).
 
+### 0.5.3
+
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
