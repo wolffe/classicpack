@@ -298,6 +298,12 @@ function classicpress_lightweight_comments_submit() {
 		wp_send_json_error();
 	}
 
+	// Only posts with the feedback form, and only after the password of a protected post.
+	$post = get_post( $post_id );
+	if ( ! $post || ! has_shortcode( $post->post_content, 'lightweight_comments' ) || post_password_required( $post ) ) {
+		wp_send_json_error();
+	}
+
 	global $wpdb;
 
 	$table_name = $wpdb->prefix . 'classicpack_comments';
