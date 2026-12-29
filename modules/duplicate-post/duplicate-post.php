@@ -128,8 +128,9 @@ function classicpack_duplicate_post_handle() {
 
     $new_title = $post->post_title . __( ' (Copy)', 'classicpack' );
 
+    // Saving strips one level of slashes, so add it first.
     $new_id = wp_insert_post(
-        [
+        wp_slash( [
             'post_title'     => $new_title,
             'post_content'   => $post->post_content,
             'post_excerpt'   => $post->post_excerpt,
@@ -142,7 +143,7 @@ function classicpack_duplicate_post_handle() {
             'post_parent'    => $post->post_parent,
             'menu_order'     => $post->menu_order,
             'post_name'      => '',
-        ],
+        ] ),
         true
     );
 
@@ -192,7 +193,7 @@ function classicpack_duplicate_post_copy_meta( $source_id, $target_id ) {
             continue;
         }
         foreach ( $values as $meta_value ) {
-            add_post_meta( $target_id, $meta_key, maybe_unserialize( $meta_value ) );
+            add_post_meta( $target_id, $meta_key, wp_slash( maybe_unserialize( $meta_value ) ) );
         }
     }
 }

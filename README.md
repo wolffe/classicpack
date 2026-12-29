@@ -92,6 +92,8 @@ Release notes match [readme.txt](readme.txt) (plugin directory listing).
 - Fix the restore of large databases, and clear the object cache after a restore
 - Backup file names are much harder to guess
 - Fix the backup schedule using UTC instead of the site's timezone
+- Fix backslashes being removed from duplicated posts
+
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
