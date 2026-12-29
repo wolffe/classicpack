@@ -60,13 +60,13 @@ function classicpack_subscribers_send_mail( $to, $subject, $html, array $headers
  */
 function classicpack_subscribers_post_excerpt( $post_id ) {
 	$post = get_post( $post_id );
-	if ( ! $post instanceof WP_Post ) {
+	if ( ! $post instanceof WP_Post || $post->post_password !== '' ) {
 		return '';
 	}
 	if ( $post->post_excerpt !== '' ) {
 		return wp_strip_all_tags( $post->post_excerpt );
 	}
-	return wp_trim_words( wp_strip_all_tags( $post->post_content ), 55, '…' );
+	return wp_trim_words( wp_strip_all_tags( strip_shortcodes( $post->post_content ) ), 55, '…' );
 }
 
 /**

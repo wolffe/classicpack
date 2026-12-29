@@ -71,6 +71,7 @@ Enabled modules are stored in the `classicpack_modules` option. Individual modul
 * Remove the Markdown index from the sitemaps in `robots.txt`, because it is not a sitemap
 * Hide the text of members-only posts in the REST API
 * Lightweight Comments: ask for the password of protected posts before accepting feedback, and accept up to 30 messages an hour from one address
+* Newsletters no longer include text from password-protected posts, or shortcodes
 = 0.5.2 =
 * Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
 * Fix incomplete database backups being logged as successful after a database or disk error
