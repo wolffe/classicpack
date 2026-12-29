@@ -17,14 +17,10 @@ if ( isset( $_POST['classicpack_backup_submit'] ) ) {
 	$temp['send_attachment'] = ! empty( $_POST['send_attachment'] ) ? 1 : 0;
 	$temp['backup_files']    = ! empty( $_POST['backup_files'] ) ? 1 : 0;
 
-	$timenow          = time();
-	$schedule_year    = wp_date( 'Y', $timenow );
-	$month            = wp_date( 'n', $timenow );
-	$day              = wp_date( 'j', $timenow );
 	$hours            = intval( $_POST['hours'] ?? 0 );
 	$minutes          = intval( $_POST['minutes'] ?? 0 );
 	$seconds          = intval( $_POST['seconds'] ?? 0 );
-	$temp['schedule'] = mktime( $hours, $minutes, $seconds, $month, $day, $schedule_year );
+	$temp['schedule'] = current_datetime()->setTime( $hours, $minutes, $seconds )->getTimestamp(); // Today, in the site's timezone.
 
 	update_option( CLASSICPACK_BACKUP_OPTIONS, $temp );
 

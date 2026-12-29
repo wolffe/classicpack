@@ -75,6 +75,7 @@ Enabled modules are stored in the `classicpack_modules` option. Individual modul
 * Newsletter emails left behind by a crash are sent again, up to three times
 * Fix the restore of large databases, and clear the object cache after a restore
 * Backup file names are much harder to guess
+* Fix the backup schedule using UTC instead of the site's timezone
 = 0.5.2 =
 * Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
 * Fix incomplete database backups being logged as successful after a database or disk error
