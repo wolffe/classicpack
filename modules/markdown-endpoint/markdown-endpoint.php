@@ -264,7 +264,7 @@ function classicpack_markdown_endpoint_head_link() {
 }
 
 /**
- * Advertise the Markdown index in robots.txt.
+ * Mention the Markdown copies in robots.txt.
  *
  * @param string $output Existing robots.txt output.
  * @param bool   $public Whether the site is public.
@@ -275,7 +275,6 @@ function classicpack_markdown_endpoint_robots( $output, $public ) {
 		return $output;
 	}
 	$output .= "\n# Markdown mirrors: append .md to any URL\n";
-	$output .= 'Sitemap: ' . home_url( '/index.md' ) . "\n";
 
 	return $output;
 }
