@@ -307,6 +307,14 @@ function classicpress_lightweight_comments_submit() {
 	global $wpdb;
 
 	$table_name = $wpdb->prefix . 'classicpack_comments';
+	$user_ip    = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
+
+	// Each reply sends an email, so one address can post 30 times an hour.
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+	$recent = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM `{$table_name}` WHERE user_ip = %s AND created_at > %s", $user_ip, wp_date( 'Y-m-d H:i:s', time() - HOUR_IN_SECONDS ) ) );
+	if ( $recent >= 30 ) {
+		wp_send_json_error();
+	}
 
 	$wpdb->insert(
 		$table_name,
@@ -316,7 +324,7 @@ function classicpress_lightweight_comments_submit() {
 			'author_name'     => $author_name,
 			'author_email'    => $author_email,
 			'comment_content' => $comment_content,
-			'user_ip'         => isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '',
+			'user_ip'         => $user_ip,
 			'created_at'      => current_time( 'mysql' ),
 		],
 		[ '%d', '%d', '%s', '%s', '%s', '%s', '%s' ]

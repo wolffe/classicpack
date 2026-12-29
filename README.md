@@ -86,6 +86,7 @@ Release notes match [readme.txt](readme.txt) (plugin directory listing).
 - Fix the Markdown Endpoint showing members-only posts, and saving pages as seen by a logged-in user
 - Remove the Markdown index from the sitemaps in `robots.txt`, because it is not a sitemap
 - Hide the text of members-only posts in the REST API
+- Lightweight Comments: ask for the password of protected posts before accepting feedback, and accept up to 30 messages an hour from one address
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)
