@@ -46,11 +46,12 @@ function classicpress_useronline_bootstrap() {
 		return;
 	}
 	$done = true;
-	add_action( 'init', 'classicpress_useronline_init', 9 );
+	// Modules load during `init`, so there is no earlier step left to hook into.
+	classicpress_useronline_init();
 }
 
 /**
- * Module bootstrap on init.
+ * Load the module's code and hooks.
  *
  * @return void
  */
