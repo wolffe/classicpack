@@ -34,12 +34,16 @@ function classicpack_subscribers_process_queue() {
 	if ( get_transient( 'classicpack_subscribers_queue_lock' ) ) {
 		return;
 	}
-	set_transient( 'classicpack_subscribers_queue_lock', 1, 2 * MINUTE_IN_SECONDS );
+	set_transient( 'classicpack_subscribers_queue_lock', 1, 10 * MINUTE_IN_SECONDS );
 
 	$queue       = classicpack_subscribers_queue_table();
 	$subscribers = classicpack_subscribers_table();
 	$newsletters = classicpack_subscribers_newsletters_table();
 	$batch       = max( 1, min( 100, (int) get_option( 'classicpack_subscribers_batch_size', 20 ) ) );
+
+	// Nothing else is sending now, so these are left from a run that crashed. Try them again, up to three times.
+	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
+	$wpdb->query( "UPDATE {$queue} SET status = IF( attempts < 2, 'queued', 'failed' ), attempts = attempts + 1 WHERE status = 'sending'" );
 
 	// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Table name from $wpdb->prefix.
 	$ids = array_map( 'intval', $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$queue} WHERE status = 'queued' ORDER BY id ASC LIMIT %d", $batch ) ) );
@@ -57,6 +61,9 @@ function classicpack_subscribers_process_queue() {
 
 	$touched = [];
 	foreach ( $rows as $row ) {
+		// Keep the lock while a slow mail server is still working.
+		set_transient( 'classicpack_subscribers_queue_lock', 1, 10 * MINUTE_IN_SECONDS );
+
 		$touched[ (int) $row->newsletter_id ] = true;
 		$attempts                             = (int) $row->attempts + 1;
 		$post                                 = get_post( (int) $row->post_id );
