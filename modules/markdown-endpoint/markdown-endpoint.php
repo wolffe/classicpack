@@ -60,6 +60,9 @@ function classicpack_markdown_endpoint_route( $wp ) {
 
 	$slug_path = '/' . ltrim( $slug_path, '/' );
 
+	// The documents are cached for everyone, so build them as a visitor sees them.
+	wp_set_current_user( 0 );
+
 	if ( '/' === $slug_path ) {
 		$front_id = (int) get_option( 'page_on_front' );
 		if ( $front_id ) {
@@ -89,6 +92,11 @@ function classicpack_markdown_endpoint_serve_post( $post_id ) {
 
 	if ( ! $post || 'publish' !== $post->post_status || post_password_required( $post ) ) {
 		classicpack_markdown_endpoint_serve_404( get_permalink( $post_id ) );
+	}
+
+	// Members-only posts of the User Manager module.
+	if ( defined( 'CLASSICPACK_USER_RESTRICTION_META_KEY' ) && (int) get_post_meta( $post->ID, CLASSICPACK_USER_RESTRICTION_META_KEY, true ) === 1 ) {
+		classicpack_markdown_endpoint_serve_404( get_permalink( $post ) );
 	}
 
 	$type = get_post_type_object( $post->post_type );
@@ -183,7 +191,7 @@ function classicpack_markdown_endpoint_serve_index() {
 			$body .= "\n";
 		}
 
-		$posts = get_posts( [ 'numberposts' => 100 ] );
+		$posts = get_posts( [ 'numberposts' => 100, 'suppress_filters' => false ] ); // The filters leave out members-only posts.
 		if ( $posts ) {
 			$body .= "## Posts\n\n";
 			foreach ( $posts as $recent_post ) {
