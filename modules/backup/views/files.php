@@ -20,7 +20,7 @@ if ( isset( $_POST['classicpack_backup_contentcreate'] ) ) {
 		$timenow    = time();
 		$mtime      = explode( ' ', microtime() );
 		$time_start = $mtime[1] + $mtime[0];
-		$key        = substr( md5( md5( DB_NAME . '|' . microtime() ) ), 0, 6 );
+		$key        = bin2hex( random_bytes( 16 ) );
 		$date       = wp_date( 'm.d.y-H.i.s', $timenow );
 		$files_path = $cfg['export_dir'] . '/' . classicpack_backup_files_archive_basename( $date, $key );
 		$files_ok   = classicpack_backup_create_content_archive( $files_path, $cfg['export_dir'] );

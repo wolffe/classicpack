@@ -90,6 +90,7 @@ Release notes match [readme.txt](readme.txt) (plugin directory listing).
 - Newsletters no longer include text from password-protected posts, or shortcodes
 - Newsletter emails left behind by a crash are sent again, up to three times
 - Fix the restore of large databases, and clear the object cache after a restore
+- Backup file names are much harder to guess
 ### 0.5.2
 
 - Fix the Backup Manager refusing to restore compressed backups (`.sql.gz`)

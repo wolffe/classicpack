@@ -145,7 +145,7 @@ function classicpack_backup_run() {
 	$timenow    = time();
 	$mtime      = explode( ' ', microtime() );
 	$time_start = $mtime[1] + $mtime[0];
-	$key        = substr( md5( md5( DB_NAME . '|' . microtime() ) ), 0, 6 );
+	$key        = bin2hex( random_bytes( 16 ) );
 	$date       = wp_date( 'm.d.y-H.i.s', $timenow );
 	$sql_path   = $cfg['export_dir'] . '/Backup_' . $date . '_' . $key . '.sql';
 	$stored     = ( $cfg['compression'] === 'gz' ) ? $sql_path . '.gz' : $sql_path;
