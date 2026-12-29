@@ -14,8 +14,10 @@ add_action( 'admin_menu', 'classicpress_auto_save_images_register_submenu', 12 )
 add_filter( 'intermediate_image_sizes_advanced', 'classicpress_auto_save_images_remove_tmb' );
 add_action( 'submitpost_box', 'classicpress_auto_save_images_submit_box' );
 add_action( 'submitpage_box', 'classicpress_auto_save_images_submit_box' );
-add_action( 'init', 'classicpress_auto_save_images_register_post_meta' );
 add_action( 'enqueue_block_editor_assets', 'classicpress_auto_save_images_enqueue_block_editor' );
+
+// Modules load during `init`, so this can run right away.
+classicpress_auto_save_images_register_post_meta();
 
 /**
  * REST auth for post meta.
